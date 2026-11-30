@@ -12,6 +12,7 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { Check, Palette, X, Contrast } from "lucide-react";
 import { useTheme, THEMES, type ThemeId, type ThemeSector } from "../../lib/ThemeContext";
+import { useThemeTransition } from "../../lib/useThemeTransition";
 
 interface ThemeSelectorProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ interface ThemeSelectorProps {
 
 export default function ThemeSelector({ isOpen, onClose }: ThemeSelectorProps) {
   const { theme, setTheme, themeConfig } = useTheme();
+  const triggerTransition = useThemeTransition();
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Sector tab state (defaults to the sector of the current theme, or "common")
@@ -55,10 +57,11 @@ export default function ThemeSelector({ isOpen, onClose }: ThemeSelectorProps) {
   );
 
   const handleSelectTheme = useCallback(
-    (id: ThemeId) => {
-      setTheme(id);
+    (e: React.MouseEvent<HTMLButtonElement>, id: ThemeId) => {
+      if (id === theme) return;
+      triggerTransition(e, () => setTheme(id));
     },
-    [setTheme]
+    [theme, setTheme, triggerTransition]
   );
 
   if (!isOpen) return null;
@@ -254,7 +257,7 @@ export default function ThemeSelector({ isOpen, onClose }: ThemeSelectorProps) {
               return (
                 <button
                   key={t.id}
-                  onClick={() => handleSelectTheme(t.id)}
+                  onClick={(e) => handleSelectTheme(e, t.id)}
                   className={`group relative w-full flex items-center sm:flex-col sm:items-start gap-3.5 sm:gap-0 rounded-2xl p-3.5 sm:p-4 text-left transition-all duration-200 active:scale-[0.98] ${
                     isActive ? "ring-2" : ""
                   }`}

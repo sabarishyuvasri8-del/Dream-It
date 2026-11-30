@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { GraduationCap, BookOpen, Users, Sparkles, ArrowLeft, Palette } from "lucide-react";
+import { GraduationCap, BookOpen, Users, Sparkles, ArrowLeft, Sun, Moon } from "lucide-react";
 import { useTheme } from "../../lib/ThemeContext";
-import ThemeSelector from "./ThemeSelector";
+import { useThemeTransition } from "../../lib/useThemeTransition";
 
 type UserRole = "student" | "teacher" | "parent" | "other";
 
@@ -39,80 +39,88 @@ const roles: { id: UserRole; label: string; description: string; icon: typeof Gr
 
 export default function RoleSelectionScreen({ onSelectRole, onBack }: RoleSelectionScreenProps) {
   const [hoveredRole, setHoveredRole] = useState<UserRole | null>(null);
-  const [themeSelectorOpen, setThemeSelectorOpen] = useState(false);
-  const { themeConfig } = useTheme();
+  const { themeConfig, setTheme } = useTheme();
+  const isLight = !themeConfig.isDark;
+  const triggerTransition = useThemeTransition();
 
   return (
     <main
-      className={`dreamit-dash grid min-h-screen place-items-center p-4 sm:p-6 font-[DM_Sans] ${themeConfig.cssClass}`}
+      className={`dreamit-dash relative min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 pt-24 pb-12 font-[DM_Sans] overflow-hidden ${themeConfig.cssClass}`}
       style={{
-        backgroundColor: "var(--m-bg)",
-        color: "var(--m-text)",
+        backgroundColor: isLight ? "#ffffff" : "#000000",
+        color: isLight ? "#090d16" : "#eef0f5",
       }}
     >
-      {/* Top Floating Theme Switcher */}
-      <div className="absolute top-5 right-5 z-20">
-        <button
-          type="button"
-          onClick={() => setThemeSelectorOpen(true)}
-          className="minimal-surface flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition hover:scale-105 shadow-md"
-          style={{ color: "var(--m-text-heading)" }}
-        >
-          <Palette size={15} style={{ color: "var(--m-primary)" }} />
-          <span>{themeConfig.name}</span>
-          <span className="flex items-center gap-1 ml-1">
-            {themeConfig.swatches.slice(0, 3).map((color, i) => (
-              <span
-                key={i}
-                className="inline-block size-2.5 rounded-full shadow-xs"
-                style={{ backgroundColor: color }}
-              />
-            ))}
-          </span>
-        </button>
-      </div>
+      {/* Subtle Cobalt Eclipse Ambient Glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[420px] opacity-65"
+        style={{
+          background: isLight
+            ? "radial-gradient(ellipse 70% 60% at 50% 0%, rgba(59, 130, 246, 0.14) 0%, transparent 72%)"
+            : "radial-gradient(ellipse 70% 60% at 50% 0%, rgba(37, 99, 235, 0.24) 0%, transparent 72%)",
+        }}
+      />
 
-      {/* Back Button */}
-      <div className="absolute top-5 left-5 z-20">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition hover:scale-105"
-          style={{
-            background: "var(--m-surface)",
-            border: "1px solid var(--m-border)",
-            color: "var(--m-text-heading)",
-          }}
+      {/* Floating Liquid Glass Top Bar */}
+      <header className="fixed top-3 inset-x-4 z-30 mx-auto max-w-4xl pointer-events-none">
+        <div
+          className={`pointer-events-auto h-13 px-3 sm:px-4 rounded-full flex items-center justify-between gap-3 ${
+            isLight ? "liquid-glass-bar-light" : "liquid-glass-bar"
+          }`}
         >
-          <ArrowLeft size={14} />
-          Back
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onBack}
+            className={`h-8 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              isLight
+                ? "text-[#475569] hover:text-[#090d16] hover:bg-slate-900/5"
+                : "text-[#c4cad8] hover:text-white hover:bg-white/10"
+            }`}
+          >
+            <ArrowLeft size={14} strokeWidth={1.75} />
+            <span>Back</span>
+          </button>
+
+          <span className={`text-xs font-mono tracking-[0.22em] uppercase font-medium ${isLight ? "text-[#090d16]" : "text-[#eef0f5]"}`}>
+            DREAM · IT
+          </span>
+
+          <button
+            type="button"
+            onClick={(e) => triggerTransition(e, () => setTheme(isLight ? "mono-dark" : "mono-light"))}
+            aria-label={isLight ? "Switch to dark mode" : "Switch to light mode"}
+            className={`h-8 w-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+              isLight
+                ? "text-[#475569] hover:text-[#090d16] hover:bg-slate-900/5"
+                : "text-[#c4cad8] hover:text-white hover:bg-white/10"
+            }`}
+          >
+            {isLight ? <Moon size={15} strokeWidth={1.75} /> : <Sun size={15} strokeWidth={1.75} />}
+          </button>
+        </div>
+      </header>
 
       {/* Main Content */}
-      <div className="w-full max-w-2xl flex flex-col items-center gap-8">
+      <div className="relative z-10 w-full max-w-2xl flex flex-col items-center gap-8">
         {/* Header */}
-        <div className="text-center space-y-3">
-          <div className="flex items-center justify-center gap-3 mb-2">
-            <div className="size-10 rounded-xl overflow-hidden shadow-sm shrink-0 flex items-center justify-center bg-white/10 dark:bg-black/10">
-              <img src="/logo.png" alt="Dream It Logo" className="w-full h-full object-contain object-center scale-[1.15]" />
-            </div>
-            <span className="font-[Roboto_Slab] text-2xl font-semibold tracking-tight" style={{ color: "var(--m-text-heading)" }}>
-              Dream It
-            </span>
-          </div>
+        <div className="text-center space-y-2.5">
+          <p className={`text-xs font-mono ${isLight ? "text-[#64748b]" : "text-[#7a8296]"}`}>
+            Workspace setup
+          </p>
           <h1
-            className="font-[Roboto_Slab] text-xl sm:text-2xl font-bold"
-            style={{ color: "var(--m-text-heading)" }}
+            className={`text-2xl sm:text-3xl font-medium tracking-[-0.02em] ${
+              isLight ? "text-[#090d16]" : "text-[#eef0f5]"
+            }`}
           >
-            How would you like to use Dream-It?
+            How would you like to use Dream It?
           </h1>
-          <p className="text-sm" style={{ color: "var(--m-text-sub)" }}>
-            Select your role to get started with the right experience
+          <p className={`text-sm ${isLight ? "text-[#475569]" : "text-[#a3a9b8]"}`}>
+            Select your role to launch the right workspace.
           </p>
         </div>
 
-        {/* Role Cards Grid */}
+        {/* Liquid Glass Role Cards Grid */}
         <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-4">
           {roles.map((role) => {
             const Icon = role.icon;
@@ -126,26 +134,18 @@ export default function RoleSelectionScreen({ onSelectRole, onBack }: RoleSelect
                 onClick={() => onSelectRole(role.id)}
                 onMouseEnter={() => setHoveredRole(role.id)}
                 onMouseLeave={() => setHoveredRole(null)}
-                className="group relative flex flex-col items-center gap-3 rounded-2xl p-6 transition-all duration-300 text-center border"
-                style={{
-                  backgroundColor: isHovered
-                    ? "color-mix(in srgb, var(--m-primary) 8%, var(--m-surface-solid))"
-                    : "var(--m-surface-solid)",
-                  borderColor: isHovered ? "var(--m-primary)" : "var(--m-border)",
-                  transform: isHovered ? "translateY(-4px)" : "translateY(0)",
-                  boxShadow: isHovered
-                    ? "0 12px 32px color-mix(in srgb, var(--m-primary) 15%, transparent)"
-                    : "0 2px 8px rgba(0,0,0,0.04)",
-                }}
+                className={`group relative flex flex-col items-center gap-3 rounded-2xl p-6 transition-all duration-200 text-center cursor-pointer ${
+                  isLight ? "liquid-glass-surface-light" : "liquid-glass-surface"
+                } ${isHovered ? "-translate-y-1" : "translate-y-0"}`}
               >
                 {/* Parent Badge */}
                 {isParent && (
                   <span
-                    className="absolute top-3 right-3 text-[10px] font-bold px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: "color-mix(in srgb, var(--m-accent) 15%, transparent)",
-                      color: "var(--m-accent)",
-                    }}
+                    className={`absolute top-3.5 right-3.5 text-[10px] font-mono px-2.5 py-0.5 rounded-full ${
+                      isLight
+                        ? "bg-blue-500/10 text-[#2563eb] border border-blue-500/20"
+                        : "bg-blue-500/15 text-[#60a5fa] border border-blue-400/20"
+                    }`}
                   >
                     Monitoring
                   </span>
@@ -153,29 +153,33 @@ export default function RoleSelectionScreen({ onSelectRole, onBack }: RoleSelect
 
                 {/* Icon */}
                 <div
-                  className="grid size-14 place-items-center rounded-2xl transition-all duration-300"
-                  style={{
-                    backgroundColor: isHovered
-                      ? "var(--m-primary)"
-                      : "color-mix(in srgb, var(--m-primary) 10%, transparent)",
-                    color: isHovered ? "var(--m-primary-text)" : "var(--m-primary)",
-                  }}
+                  className={`grid size-12 place-items-center rounded-xl transition-all duration-200 ${
+                    isHovered
+                      ? isLight
+                        ? "bg-[#090d16] text-white"
+                        : "bg-[#eef0f5] text-[#05070c]"
+                      : isLight
+                        ? "bg-slate-900/[0.06] text-[#2563eb]"
+                        : "bg-white/[0.06] text-[#60a5fa]"
+                  }`}
                 >
-                  <Icon size={26} />
+                  <Icon size={22} strokeWidth={1.75} />
                 </div>
 
                 {/* Label */}
                 <span
-                  className="text-base font-bold"
-                  style={{ color: "var(--m-text-heading)" }}
+                  className={`text-base font-medium ${
+                    isLight ? "text-[#090d16]" : "text-[#eef0f5]"
+                  }`}
                 >
                   {role.label}
                 </span>
 
                 {/* Description */}
                 <span
-                  className="text-xs leading-relaxed"
-                  style={{ color: "var(--m-text-sub)" }}
+                  className={`text-xs leading-relaxed ${
+                    isLight ? "text-[#475569]" : "text-[#a3a9b8]"
+                  }`}
                 >
                   {role.description}
                 </span>
@@ -185,11 +189,6 @@ export default function RoleSelectionScreen({ onSelectRole, onBack }: RoleSelect
         </div>
       </div>
 
-      {/* Theme Selector Modal */}
-      <ThemeSelector
-        isOpen={themeSelectorOpen}
-        onClose={() => setThemeSelectorOpen(false)}
-      />
     </main>
   );
 }

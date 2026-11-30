@@ -8,7 +8,7 @@
  * - Theme transition class management for smooth palette morphing
  */
 
-import { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { supabase } from "./supabase";
 
@@ -266,7 +266,9 @@ export function ThemeProvider({ children, accessToken }: ThemeProviderProps) {
   }, [accessToken]);
 
   // Manage the CSS class on the root <html> element for global effects
-  useEffect(() => {
+  // useLayoutEffect ensures synchronous DOM updates when wrapped in ReactDOM.flushSync
+  // (critical for View Transitions API snapshots).
+  useLayoutEffect(() => {
     const html = document.documentElement;
     // Remove all theme classes
     THEMES.forEach((t) => html.classList.remove(t.cssClass));
