@@ -133,12 +133,41 @@ function buildCapsuleDisplacementMap(width: number, height: number): string {
   return canvas.toDataURL("image/png");
 }
 
-function LiquidGlassSvgFilters({ barSize }: { barSize: { w: number; h: number } }) {
+function LiquidGlassSvgFilters({
+  barSize,
+  onReady,
+}: {
+  barSize: { w: number; h: number };
+  onReady?: () => void;
+}) {
   const [dispMapUrl, setDispMapUrl] = useState("");
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   useEffect(() => {
+    let cancelled = false;
     const url = buildCapsuleDisplacementMap(barSize.w, barSize.h);
-    if (url) setDispMapUrl(url);
+    if (!url) return;
+
+    const markReady = () => {
+      if (cancelled) return;
+      setDispMapUrl(url);
+      requestAnimationFrame(() => {
+        if (!cancelled) onReadyRef.current?.();
+      });
+    };
+
+    const img = new Image();
+    img.src = url;
+    if (typeof img.decode === "function") {
+      img.decode().then(markReady).catch(markReady);
+    } else {
+      img.onload = markReady;
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [barSize.w, barSize.h]);
 
   if (!dispMapUrl) return null;
@@ -148,7 +177,15 @@ function LiquidGlassSvgFilters({ barSize }: { barSize: { w: number; h: number } 
       aria-hidden="true"
       width="0"
       height="0"
-      style={{ position: "absolute", width: 0, height: 0, pointerEvents: "none", overflow: "hidden" }}
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        width: 0,
+        height: 0,
+        pointerEvents: "none",
+        overflow: "hidden",
+      }}
     >
       <defs>
         <filter
@@ -801,6 +838,7 @@ export default function LandingPage({
   const [isThemeSelectorOpen, setIsThemeSelectorOpen] = useState(false);
   const navBarRef = useRef<HTMLDivElement>(null);
   const [barSize, setBarSize] = useState({ w: 1152, h: 52 });
+  const [isFilterReady, setIsFilterReady] = useState(false);
 
   useEffect(() => {
     const el = navBarRef.current;
@@ -946,14 +984,26 @@ export default function LandingPage({
         }`}
       style={{ scrollBehavior: prefersReducedMotion ? "auto" : "smooth" }}
     >
-      <LiquidGlassSvgFilters barSize={barSize} />
+      <LiquidGlassSvgFilters barSize={barSize} onReady={() => setIsFilterReady(true)} />
 
       {/* ─── FLOATING LIQUID GLASS NAVIGATION BAR (iOS 26 / Tahoe Optical Lens) ─── */}
       <header className="fixed top-3 inset-x-4 z-50 mx-auto max-w-6xl pointer-events-none">
         <div
           ref={navBarRef}
           className={`pointer-events-auto relative h-13 px-3 sm:px-5 rounded-full flex items-center justify-between gap-4 overflow-hidden ${isLight ? "liquid-glass-bar-light" : "liquid-glass-bar"
-            } ${supportsSvgBackdropFilter ? "liquid-glass-refract" : ""}`}
+            } ${supportsSvgBackdropFilter && isFilterReady ? "liquid-glass-refract" : ""}`}
+          style={
+            supportsSvgBackdropFilter && isFilterReady
+              ? {
+                  WebkitBackdropFilter: isLight
+                    ? "url(#liquid-glass-bezel) blur(2.5px) saturate(1.9) contrast(1.04)"
+                    : "url(#liquid-glass-bezel) blur(2.5px) saturate(1.9) contrast(1.06) brightness(1.08)",
+                  backdropFilter: isLight
+                    ? "url(#liquid-glass-bezel) blur(2.5px) saturate(1.9) contrast(1.04)"
+                    : "url(#liquid-glass-bezel) blur(2.5px) saturate(1.9) contrast(1.06) brightness(1.08)",
+                }
+              : undefined
+          }
         >
           {/* Left Wordmark */}
           <a
