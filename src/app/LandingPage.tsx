@@ -1019,10 +1019,7 @@ export default function LandingPage({
           {/* Center Navigation Links with Morphing Liquid Glass Active Droplet */}
           <nav
             aria-label="Primary navigation"
-            className={`relative z-10 hidden md:flex items-center gap-1 p-1 rounded-full border ${isLight
-              ? "bg-slate-900/[0.04] border-slate-900/[0.07]"
-              : "bg-white/[0.04] border-white/[0.06]"
-              }`}
+            className="relative z-10 hidden md:flex items-center gap-1"
           >
             {navLinks.map((link) => {
               const isActive = activeNav === link.name;
