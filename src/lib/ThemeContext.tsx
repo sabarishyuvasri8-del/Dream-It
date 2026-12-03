@@ -10,7 +10,6 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
-import { supabase } from "./supabase";
 
 /* ─────────────── Theme Definitions ─────────────── */
 
@@ -215,10 +214,12 @@ export function ThemeProvider({ children, accessToken }: ThemeProviderProps) {
       // affecting future micro-interactions
       setTimeout(() => setIsTransitioning(false), 600);
 
-      // Background sync to Supabase user_metadata
+      // Background sync to Supabase user_metadata (dynamically imported so unauthenticated landing loads zero Supabase JS)
       if (accessToken) {
-        supabase.auth
-          .updateUser({ data: { theme_preference: id } })
+        import("./supabase")
+          .then(({ supabase }) =>
+            supabase.auth.updateUser({ data: { theme_preference: id } })
+          )
           .catch((err) => console.warn("Theme sync to Supabase failed:", err));
       }
     },
@@ -245,8 +246,8 @@ export function ThemeProvider({ children, accessToken }: ThemeProviderProps) {
   useEffect(() => {
     if (!accessToken) return;
 
-    supabase.auth
-      .getUser()
+    import("./supabase")
+      .then(({ supabase }) => supabase.auth.getUser())
       .then(({ data }) => {
         const cloudTheme = data.user?.user_metadata?.theme_preference;
         if (cloudTheme && THEME_MAP.has(cloudTheme as ThemeId)) {

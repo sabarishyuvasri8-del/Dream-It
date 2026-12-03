@@ -100,6 +100,8 @@ interface Particle {
   alpha: number;
   baseAlpha: number;
   depth: number;
+  strokeNormal: string;
+  strokeDim: string;
 }
 
 function createParticle(canvasW: number, canvasH: number): Particle {
@@ -120,6 +122,7 @@ function createParticle(canvasW: number, canvasH: number): Particle {
   const speedMultiplier = 0.6 + Math.random() * 0.8;
   const depth = Math.random();
   const baseAlpha = 0.25 + depth * 0.45;
+  const color = getRandomColor();
 
   return {
     baseX: x,
@@ -137,10 +140,12 @@ function createParticle(canvasW: number, canvasH: number): Particle {
     rotation: Math.random() * Math.PI * 2,
     rotationVelocity: (Math.random() - 0.5) * 0.003,
     baseRotation: Math.random() * Math.PI * 2,
-    color: getRandomColor(),
+    color,
     alpha: baseAlpha,
     baseAlpha,
     depth,
+    strokeNormal: `rgba(${color.r}, ${color.g}, ${color.b}, ${baseAlpha})`,
+    strokeDim: `rgba(${color.r}, ${color.g}, ${color.b}, ${baseAlpha * 0.35})`,
   };
 }
 
@@ -253,8 +258,8 @@ export default function ParticleField() {
       const reducedMotion = reducedMotionRef.current;
       
       ctx.clearRect(0, 0, w, h);
+      ctx.lineCap = 'round';
       timeRef.current++;
-      const t = timeRef.current;
       
       // Mouse velocity magnitude (for velocity-sensitive interaction)
       const mouseSpeed = Math.sqrt(mouse.vx * mouse.vx + mouse.vy * mouse.vy);
@@ -325,14 +330,8 @@ export default function ParticleField() {
           if (p.baseY > h + margin) { p.baseY = -margin; p.y = p.baseY; }
         }
         
-        // ── Alpha: reduce in safe zone ──
-        let drawAlpha = p.baseAlpha;
-        if (isInSafeZone(p.x, p.y, safeZone)) {
-          drawAlpha *= 0.35;
-        }
-        
-        // ── Draw: tiny directional stroke ──
-        const halfLen = p.length / 2;
+        // ── Draw: tiny directional stroke (zero per-frame string allocations) ──
+        const halfLen = p.length * 0.5;
         const cosR = Math.cos(p.rotation);
         const sinR = Math.sin(p.rotation);
         const x1 = p.x - cosR * halfLen;
@@ -343,9 +342,8 @@ export default function ParticleField() {
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
-        ctx.strokeStyle = `rgba(${p.color.r}, ${p.color.g}, ${p.color.b}, ${drawAlpha})`;
+        ctx.strokeStyle = isInSafeZone(p.x, p.y, safeZone) ? p.strokeDim : p.strokeNormal;
         ctx.lineWidth = p.width;
-        ctx.lineCap = 'round';
         ctx.stroke();
       }
       

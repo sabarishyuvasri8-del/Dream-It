@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { createBrowserRouter } from "react-router";
 import { useUser, useClerk, useSession, useSignIn, useSignUp, AuthenticateWithRedirectCallback } from "@clerk/clerk-react";
 import {
@@ -21,8 +21,7 @@ const LandingPage = lazy(() => import("./LandingPage"));
 const RoleSelectionScreen = lazy(() => import("./components/RoleSelectionScreen"));
 const ParentLoginForm = lazy(() => import("./components/ParentLoginForm"));
 import { useTheme } from "../lib/ThemeContext";
-import ThemeSelector from "./components/ThemeSelector";
-import { fetchParentLinks, upsertUserProfile, setSupabaseAuthToken, setSupabaseTokenProvider } from "../lib/supabase";
+const ThemeSelector = lazy(() => import("./components/ThemeSelector"));
 import { setUserContext, clearUserContext } from "../lib/monitoring";
 import { getSavedAccounts, popPendingSwitchAccount, peekPendingSwitchAccount, removeSavedAccount, saveAccount, SavedAccount } from "../lib/account-vault";
 const CadenceApp = lazy(() => import("./cadence/CadenceApp"));
@@ -561,10 +560,14 @@ function ClerkAuthCard({ onBack }: { onBack?: () => void }) {
       </div>
 
       {/* ─── Theme Selector Modal ─── */}
-      <ThemeSelector
-        isOpen={themeSelectorOpen}
-        onClose={() => setThemeSelectorOpen(false)}
-      />
+      {themeSelectorOpen && (
+        <Suspense fallback={null}>
+          <ThemeSelector
+            isOpen={themeSelectorOpen}
+            onClose={() => setThemeSelectorOpen(false)}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }
@@ -588,17 +591,19 @@ function Root() {
   const [parentCheckDone, setParentCheckDone] = useState(false);
 
   const [authorizedChildIds, setAuthorizedChildIds] = useState<Set<string>>(new Set());
+  const hadSessionRef = useRef(false);
 
   // Sync active Clerk session token & register dynamic refresh provider for Supabase
   useEffect(() => {
+    let cancelled = false;
     if (session) {
+      hadSessionRef.current = true;
       const getFreshClerkToken = async (): Promise<string | null> => {
-        // First try the 'supabase' JWT template (configured for Supabase RLS with role: authenticated)
         try {
           const t = await session.getToken({ template: "supabase" });
           if (t) return t;
         } catch {
-          // Template might not be named 'supabase' or custom template error; proceed to default session token
+          // Template might not be named 'supabase'; proceed to default session token
         }
         try {
           return await session.getToken();
@@ -607,20 +612,28 @@ function Root() {
         }
       };
 
-      // Register dynamic token provider so every Supabase query transparently uses a fresh, unexpired Clerk JWT
-      setSupabaseTokenProvider(getFreshClerkToken);
-
-      getFreshClerkToken()
-        .then((token) => {
-          setSupabaseAuthToken(token);
-        })
-        .catch(() => {
-          setSupabaseAuthToken(null);
-        });
-    } else {
-      setSupabaseTokenProvider(null);
-      setSupabaseAuthToken(null);
+      import("../lib/supabase").then(({ setSupabaseTokenProvider, setSupabaseAuthToken }) => {
+        if (cancelled) return;
+        setSupabaseTokenProvider(getFreshClerkToken);
+        getFreshClerkToken()
+          .then((token) => {
+            if (!cancelled) setSupabaseAuthToken(token);
+          })
+          .catch(() => {
+            if (!cancelled) setSupabaseAuthToken(null);
+          });
+      });
+    } else if (hadSessionRef.current) {
+      hadSessionRef.current = false;
+      import("../lib/supabase").then(({ setSupabaseTokenProvider, setSupabaseAuthToken }) => {
+        if (cancelled) return;
+        setSupabaseTokenProvider(null);
+        setSupabaseAuthToken(null);
+      });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [session]);
 
   // Restore parent mode from session on reload
@@ -639,6 +652,8 @@ function Root() {
   useEffect(() => {
     if (isSignedIn && user && !parentCheckDone) {
       const checkParent = async () => {
+        const { upsertUserProfile, fetchParentLinks } = await import("../lib/supabase");
+
         // Upsert profile for the user
         await upsertUserProfile(user.id, user.username || user.firstName || "User", user.imageUrl);
 

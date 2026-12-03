@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useScroll, useTransform } from "motion/react";
 import {
   ArrowRight,
@@ -22,7 +22,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import ThemeSelector from "./components/ThemeSelector";
+const ThemeSelector = lazy(() => import("./components/ThemeSelector"));
 import { useTheme } from "../lib/ThemeContext";
 import { useThemeTransition } from "../lib/useThemeTransition";
 
@@ -72,8 +72,10 @@ const useSupportsSvgBackdropFilter = () => {
 
 function buildCapsuleDisplacementMap(width: number, height: number): string {
   if (typeof document === "undefined") return "";
-  const w = Math.max(240, Math.round(width));
-  const h = Math.max(40, Math.round(height));
+  // Compute displacement field at 0.5x grid: <feImage preserveAspectRatio="none"> + blur(2.5px)
+  // interpolates smoothly while cutting pixel work & PNG payload by ~4x.
+  const w = Math.max(180, Math.round(width * 0.5));
+  const h = Math.max(24, Math.round(height * 0.5));
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -82,48 +84,57 @@ function buildCapsuleDisplacementMap(width: number, height: number): string {
 
   const img = ctx.createImageData(w, h);
   const data = img.data;
-  const halfW = w / 2;
-  const halfH = h / 2;
+  const halfW = w * 0.5;
+  const halfH = h * 0.5;
   const r = halfH; // Full capsule pill radius
   const bx = Math.max(0, halfW - r);
   const bezel = r * 0.94;
+  const invBezel = 1 / bezel;
+  const spineScale = 0.25 / r;
 
   for (let y = 0; y < h; y++) {
     const py = y + 0.5 - halfH;
-    const spineY = py / r;
+    const ay = Math.abs(py);
+    const spineTerm = py * spineScale;
+    const nySign = py >= 0 ? 1 : -1;
+    const rowOffset = y * w * 4;
+
     for (let x = 0; x < w; x++) {
       const px = x + 0.5 - halfW;
       const dx = Math.abs(px) - bx;
-      const dy = Math.abs(py);
 
-      const qx = Math.max(dx, 0);
-      const qy = Math.max(dy, 0);
-      const outDist = Math.hypot(qx, qy);
-      const inDist = Math.min(Math.max(dx, dy), 0);
-      const sd = outDist + inDist - r; // <= 0 inside capsule
+      let vx = 0;
+      let vy = -spineTerm;
 
-      let nx = 0;
-      let ny = 0;
       if (dx > 0) {
-        const len = outDist || 1;
-        nx = (px >= 0 ? 1 : -1) * (qx / len);
-        ny = (py >= 0 ? 1 : -1) * (qy / len);
+        const outDist = Math.hypot(dx, ay);
+        const depthInside = r - outDist;
+        if (depthInside < bezel) {
+          const edgeU = depthInside <= 0 ? 1 : 1 - depthInside * invBezel;
+          const bevelCurve = edgeU === 1 ? 1 : Math.pow(edgeU, 1.25);
+          const invLen = outDist > 0 ? 1 / outDist : 1;
+          const nx = (px >= 0 ? 1 : -1) * dx * invLen;
+          const ny = nySign * ay * invLen;
+          vx = -nx * bevelCurve;
+          vy = -ny * bevelCurve - spineTerm;
+        }
       } else {
-        nx = 0;
-        ny = py >= 0 ? 1 : -1;
+        const depthInside = r - ay;
+        if (depthInside < bezel) {
+          const edgeU = depthInside <= 0 ? 1 : 1 - depthInside * invBezel;
+          const bevelCurve = edgeU === 1 ? 1 : Math.pow(edgeU, 1.25);
+          vy = -nySign * bevelCurve - spineTerm;
+        }
       }
 
-      const depthInside = Math.max(0, -sd);
-      const edgeU = Math.max(0, Math.min(1, 1 - depthInside / bezel));
-      const bevelCurve = Math.pow(edgeU, 1.25);
+      if (vx > 1) vx = 1;
+      else if (vx < -1) vx = -1;
+      if (vy > 1) vy = 1;
+      else if (vy < -1) vy = -1;
 
-      // Inward convex rod normal + continuous cylindrical swell across center
-      const vx = Math.max(-1, Math.min(1, -nx * bevelCurve));
-      const vy = Math.max(-1, Math.min(1, -ny * bevelCurve - spineY * 0.25));
-
-      const idx = (y * w + x) * 4;
-      data[idx] = Math.round(128 + vx * 127);
-      data[idx + 1] = Math.round(128 + vy * 127);
+      const idx = rowOffset + x * 4;
+      data[idx] = (128 + vx * 127 + 0.5) | 0;
+      data[idx + 1] = (128 + vy * 127 + 0.5) | 0;
       data[idx + 2] = 128;
       data[idx + 3] = 255;
     }
@@ -397,24 +408,22 @@ function RevealBlock({
   );
 }
 
-/* ─── INTERACTIVE ECLIPSE PARTICLE RING (Pointer-Reactive Disintegration) ─── */
+/* ─── INTERACTIVE ECLIPSE PARTICLE RING (TypedArray SOA + Batched Draw Calls) ─── */
 
-interface RingParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  homeX: number;
-  homeY: number;
-  size: number;
-  alpha: number;
-  colorIdx: number;
-  phase: number;
-  responsiveness: number;
-  driftX: number;
-  driftY: number;
+const TWO_PI = Math.PI * 2;
+const LUT_SIZE = 1024;
+const LUT_MASK = LUT_SIZE - 1;
+const LUT_RAD_SCALE = LUT_SIZE / TWO_PI;
+const SIN_LUT = new Float32Array(LUT_SIZE);
+const COS_LUT = new Float32Array(LUT_SIZE);
+for (let i = 0; i < LUT_SIZE; i++) {
+  const a = (i / LUT_SIZE) * TWO_PI;
+  SIN_LUT[i] = Math.sin(a);
+  COS_LUT[i] = Math.cos(a);
 }
 
+const ALPHA_TIERS = [0.42, 0.62, 0.82, 1.0] as const;
+const NUM_BUCKETS = 24; // 6 colors * 4 alpha tiers
 const DARK_RING_COLORS = ["#ffffff", "#dbeafe", "#93c5fd", "#60a5fa", "#3b82f6", "#2563eb"];
 const LIGHT_RING_COLORS = ["#1e40af", "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#0f172a"];
 
@@ -440,9 +449,31 @@ function EclipseParticleRing({
 
     let animId = 0;
     let isVisible = true;
+    let isPageVisible = !document.hidden;
     let width = 0;
     let height = 0;
-    let particles: RingParticle[] = [];
+    let count = 0;
+
+    // Struct-of-Arrays (contiguous TypedArrays for cache-friendly zero-GC particle stepping)
+    let px = new Float32Array(0);
+    let py = new Float32Array(0);
+    let pvx = new Float32Array(0);
+    let pvy = new Float32Array(0);
+    let pHomeX = new Float32Array(0);
+    let pHomeY = new Float32Array(0);
+    let pSize = new Float32Array(0);
+    let pAlphaTier = new Uint8Array(0);
+    let pColorIdx = new Uint8Array(0);
+    let pPhaseX = new Float32Array(0);
+    let pResp = new Float32Array(0);
+    let pDriftX = new Float32Array(0);
+    let pDriftY = new Float32Array(0);
+    let pSpring = new Float32Array(0);
+
+    // Pre-allocated bucket lists (batches 5,500 particles into <=24 canvas fills per frame)
+    let buckets: Uint16Array[] = Array.from({ length: NUM_BUCKETS }, () => new Uint16Array(0));
+    const bucketLens = new Uint16Array(NUM_BUCKETS);
+
     const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, active: false };
 
     const buildParticles = () => {
@@ -459,60 +490,95 @@ function EclipseParticleRing({
       // Match the SVG eclipse geometry (viewBox 1200x780, cx=600, cy=18, r=490)
       const svgW = Math.min(1320, Math.max(width * (width < 640 ? 1.55 : width < 1024 ? 1.12 : 1), 320));
       const scale = svgW / 1200;
-      const cx = width / 2;
+      const cx = width * 0.5;
       const cy = 18 * scale;
       const baseR = 490 * scale;
+      const sizeScale = Math.max(0.8, Math.min(1.1, scale));
 
-      const count = width < 640 ? 2800 : 5500;
-      particles = [];
+      count = width < 640 ? 2800 : 5500;
+      px = new Float32Array(count);
+      py = new Float32Array(count);
+      pvx = new Float32Array(count);
+      pvy = new Float32Array(count);
+      pHomeX = new Float32Array(count);
+      pHomeY = new Float32Array(count);
+      pSize = new Float32Array(count);
+      pAlphaTier = new Uint8Array(count);
+      pColorIdx = new Uint8Array(count);
+      pPhaseX = new Float32Array(count);
+      pResp = new Float32Array(count);
+      pDriftX = new Float32Array(count);
+      pDriftY = new Float32Array(count);
+      pSpring = new Float32Array(count);
+
+      buckets = Array.from({ length: NUM_BUCKETS }, () => new Uint16Array(count));
+
       for (let i = 0; i < count; i++) {
-        // Semicircle arc from -0.06 to PI + 0.06
         const theta = -0.06 + Math.random() * (Math.PI + 0.12);
-        // Tighter Gaussian-like radial spread for a dense, fine-grained core
-        const u1 = Math.random() - 0.5;
-        const u2 = Math.random() - 0.5;
-        const u3 = Math.random() - 0.5;
-        const radialOffset = (u1 + u2 + u3) * 16 * scale;
+        const radialOffset = (Math.random() + Math.random() + Math.random() - 1.5) * 16 * scale;
         const r = baseR + radialOffset;
         const hx = cx + Math.cos(theta) * r;
         const hy = cy + Math.sin(theta) * r;
 
         const angleOffset = (Math.random() - 0.5) * 0.9;
-        particles.push({
-          x: hx,
-          y: hy,
-          vx: 0,
-          vy: 0,
-          homeX: hx,
-          homeY: hy,
-          size: (0.45 + Math.random() * 0.7) * Math.max(0.8, Math.min(1.1, scale)),
-          alpha: 0.35 + Math.random() * 0.65,
-          colorIdx: Math.floor(Math.random() * 6),
-          phase: Math.random() * Math.PI * 2,
-          responsiveness: 0.45 + Math.random() * 1.0,
-          driftX: Math.cos(angleOffset),
-          driftY: Math.sin(angleOffset),
-        });
+        const resp = 0.45 + Math.random();
+        const alpha = 0.35 + Math.random() * 0.65;
+
+        px[i] = hx;
+        py[i] = hy;
+        pHomeX[i] = hx;
+        pHomeY[i] = hy;
+        pSize[i] = (0.45 + Math.random() * 0.7) * sizeScale;
+        pAlphaTier[i] = Math.min(3, ((alpha - 0.35) * 5.2) | 0);
+        pColorIdx[i] = (Math.random() * 6) | 0;
+        pPhaseX[i] = Math.random() * TWO_PI;
+        pResp[i] = resp;
+        pDriftX[i] = Math.cos(angleOffset);
+        pDriftY[i] = Math.sin(angleOffset);
+        pSpring[i] = 0.018 + resp * 0.008;
       }
     };
 
     buildParticles();
 
-    const drawCurrentFrame = () => {
-      if (!width || !height) return;
-      ctx.clearRect(0, 0, width, height);
+    const flushBuckets = () => {
       const palette = isLightRef.current ? LIGHT_RING_COLORS : DARK_RING_COLORS;
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        const disp = Math.abs(p.x - p.homeX) + Math.abs(p.y - p.homeY);
-        const boost = Math.min(0.45, disp * 0.008);
-        ctx.globalAlpha = Math.min(1, p.alpha + boost);
-        ctx.fillStyle = palette[p.colorIdx];
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 + boost * 0.35), 0, Math.PI * 2);
-        ctx.fill();
+      for (let c = 0; c < 6; c++) {
+        ctx.fillStyle = palette[c];
+        const baseBucket = c * 4;
+        for (let t = 0; t < 4; t++) {
+          const b = baseBucket + t;
+          const len = bucketLens[b];
+          if (len === 0) continue;
+          const list = buckets[b];
+          ctx.globalAlpha = ALPHA_TIERS[t];
+          ctx.beginPath();
+          for (let j = 0; j < len; j++) {
+            const idx = list[j];
+            const x = px[idx];
+            const y = py[idx];
+            const r = pSize[idx];
+            ctx.moveTo(x + r, y);
+            ctx.arc(x, y, r, 0, TWO_PI);
+          }
+          ctx.fill();
+        }
       }
       ctx.globalAlpha = 1;
+    };
+
+    const drawCurrentFrame = () => {
+      if (!width || !height || count === 0) return;
+      ctx.clearRect(0, 0, width, height);
+      bucketLens.fill(0);
+      for (let i = 0; i < count; i++) {
+        const disp = Math.abs(px[i] - pHomeX[i]) + Math.abs(py[i] - pHomeY[i]);
+        const tierBoost = disp > 22 ? 2 : disp > 10 ? 1 : 0;
+        const tier = Math.min(3, pAlphaTier[i] + tierBoost);
+        const b = pColorIdx[i] * 4 + tier;
+        buckets[b][bucketLens[b]++] = i;
+      }
+      flushBuckets();
     };
 
     redrawSyncRef.current = drawCurrentFrame;
@@ -568,82 +634,105 @@ function EclipseParticleRing({
     );
     io.observe(canvas);
 
+    const onVisibilityChange = () => {
+      isPageVisible = !document.hidden;
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     const radius = 130;
+    const invRadius = 1 / radius;
     const radiusSq = radius * radius;
     let time = 0;
 
     const tick = () => {
       animId = requestAnimationFrame(tick);
-      if (!isVisible || !width || !height) return;
+      if (!isVisible || !isPageVisible || !width || !height || count === 0) return;
 
       time += 0.006;
-      // Smoothly decay pointer velocity each frame
+      const time09 = time * 0.9;
       pointer.vx *= 0.88;
       pointer.vy *= 0.88;
 
-      if (pulseRef.current.active) {
+      const pulseActive = pulseRef.current.active;
+      if (pulseActive) {
         pulseRef.current.progress += 0.025;
         if (pulseRef.current.progress >= 1) {
           pulseRef.current.active = false;
           pulseRef.current.progress = 0;
         }
       }
-      const pulseWaveX = pulseRef.current.active ? width * (1 - pulseRef.current.progress) : -9999;
+      const pulseWaveX = pulseActive ? width * (1 - pulseRef.current.progress) : -9999;
+      const ptrActive = pointer.active;
+      const ptrX = pointer.x;
+      const ptrY = pointer.y;
+      const ptrVx = pointer.vx * 0.055;
+      const ptrVy = pointer.vy * 0.055;
 
       ctx.clearRect(0, 0, width, height);
-      const palette = isLightRef.current ? LIGHT_RING_COLORS : DARK_RING_COLORS;
+      bucketLens.fill(0);
 
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
+      for (let i = 0; i < count; i++) {
+        const phase = pPhaseX[i];
+        const hx = pHomeX[i];
+        const hy = pHomeY[i];
+        const lutX = ((time + phase) * LUT_RAD_SCALE) & LUT_MASK;
+        const lutY = ((time09 + phase) * LUT_RAD_SCALE) & LUT_MASK;
+        const targetX = hx + COS_LUT[lutX] * 1.4;
+        const targetY = hy + SIN_LUT[lutY] * 1.4;
 
-        // Slow, calm organic shimmer around home position
-        const targetX = p.homeX + Math.cos(time + p.phase) * 1.4;
-        const targetY = p.homeY + Math.sin(time * 0.9 + p.phase) * 1.4;
+        let x = px[i];
+        let y = py[i];
+        let vx = pvx[i];
+        let vy = pvy[i];
+        const resp = pResp[i];
+        const dx0 = pDriftX[i];
+        const dy0 = pDriftY[i];
 
-        if (pulseRef.current.active) {
-          const distWave = Math.abs(p.x - pulseWaveX);
+        if (pulseActive) {
+          const distWave = Math.abs(x - pulseWaveX);
           if (distWave < 90) {
-            const impulse = (1 - distWave / 90) * 0.28 * p.responsiveness;
-            p.vx += p.driftX * impulse;
-            p.vy += (p.driftY - 0.35) * impulse;
+            const impulse = (1 - distWave / 90) * 0.28 * resp;
+            vx += dx0 * impulse;
+            vy += (dy0 - 0.35) * impulse;
           }
         }
 
-        if (pointer.active) {
-          const dx = pointer.x - p.x;
-          const dy = pointer.y - p.y;
+        if (ptrActive) {
+          const dx = ptrX - x;
+          const dy = ptrY - y;
           const distSq = dx * dx + dy * dy;
           if (distSq < radiusSq && distSq > 1) {
             const dist = Math.sqrt(distSq);
-            const falloff = 1 - dist / radius;
-            const pull = falloff * falloff * 0.36 * p.responsiveness;
-            const nx = dx / dist;
-            const ny = dy / dist;
-            // Independent per-particle angle & wake so they never clump together
-            p.vx += (nx * p.driftX - ny * p.driftY * 0.35) * pull + pointer.vx * falloff * 0.055 * p.responsiveness;
-            p.vy += (ny * p.driftX + nx * p.driftY * 0.35) * pull + pointer.vy * falloff * 0.055 * p.responsiveness;
+            const falloff = 1 - dist * invRadius;
+            const pull = falloff * falloff * 0.36 * resp;
+            const invDist = 1 / dist;
+            const nx = dx * invDist;
+            const ny = dy * invDist;
+            const ptrScale = falloff * resp;
+            vx += (nx * dx0 - ny * dy0 * 0.35) * pull + ptrVx * ptrScale;
+            vy += (ny * dx0 + nx * dy0 * 0.35) * pull + ptrVy * ptrScale;
           }
         }
 
-        // Independent slow spring return + silky damping
-        const spring = 0.018 + p.responsiveness * 0.008;
-        p.vx += (targetX - p.x) * spring;
-        p.vy += (targetY - p.y) * spring;
-        p.vx *= 0.92;
-        p.vy *= 0.92;
-        p.x += p.vx;
-        p.y += p.vy;
+        const spring = pSpring[i];
+        vx = (vx + (targetX - x) * spring) * 0.92;
+        vy = (vy + (targetY - y) * spring) * 0.92;
+        x += vx;
+        y += vy;
 
-        const disp = Math.abs(p.x - p.homeX) + Math.abs(p.y - p.homeY);
-        const boost = Math.min(0.45, disp * 0.008);
+        px[i] = x;
+        py[i] = y;
+        pvx[i] = vx;
+        pvy[i] = vy;
 
-        ctx.globalAlpha = Math.min(1, p.alpha + boost);
-        ctx.fillStyle = palette[p.colorIdx];
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 + boost * 0.35), 0, Math.PI * 2);
-        ctx.fill();
+        const disp = Math.abs(x - hx) + Math.abs(y - hy);
+        const tierBoost = disp > 22 ? 2 : disp > 10 ? 1 : 0;
+        const tier = Math.min(3, pAlphaTier[i] + tierBoost);
+        const b = pColorIdx[i] * 4 + tier;
+        buckets[b][bucketLens[b]++] = i;
       }
-      ctx.globalAlpha = 1;
+
+      flushBuckets();
     };
 
     animId = requestAnimationFrame(tick);
@@ -653,6 +742,7 @@ function EclipseParticleRing({
       cancelAnimationFrame(animId);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       ro.disconnect();
       io.disconnect();
     };
@@ -846,7 +936,11 @@ export default function LandingPage({
     const update = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setBarSize({ w: Math.round(rect.width), h: Math.round(rect.height) });
+        const nw = Math.round(rect.width);
+        const nh = Math.round(rect.height);
+        setBarSize((prev) =>
+          Math.abs(prev.w - nw) >= 4 || Math.abs(prev.h - nh) >= 4 ? { w: nw, h: nh } : prev
+        );
       }
     };
     update();
@@ -2229,10 +2323,14 @@ export default function LandingPage({
       </footer>
 
       {/* ─── THEME SELECTOR MODAL ─── */}
-      <ThemeSelector
-        isOpen={isThemeSelectorOpen}
-        onClose={() => setIsThemeSelectorOpen(false)}
-      />
+      {isThemeSelectorOpen && (
+        <Suspense fallback={null}>
+          <ThemeSelector
+            isOpen={isThemeSelectorOpen}
+            onClose={() => setIsThemeSelectorOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
