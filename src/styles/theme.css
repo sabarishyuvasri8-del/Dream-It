@@ -913,32 +913,25 @@
 
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   SLEEK CUSTOM SCROLLBARS
+   HIDDEN SCROLLBARS (Smooth scrolling without visible side scrollbar track)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--m-border);
-  border-radius: 9999px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--m-text-sub);
-}
-
-/* Firefox & Mobile touch scrolling optimization */
+html,
+body,
+#root,
 .custom-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: var(--m-border) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar,
+.custom-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Hide scrollbars for swipeable chip bars & horizontal carousels on touch */
