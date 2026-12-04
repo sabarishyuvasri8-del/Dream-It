@@ -785,7 +785,7 @@ export default function ChatModal({
     return () => window.removeEventListener("dreamit:open-chat", handleOpenChatEvent);
   }, [friends, userId]);
 
-  // When user returns to tab, mark active friend messages as read
+  // When user returns to tab, mark active friend messages as read and silently refresh if needed
   useEffect(() => {
     const handleReturnToTab = () => {
       if (!isTabInactive() && activeFriendRef.current) {
@@ -794,6 +794,20 @@ export default function ChatModal({
         if (friendId) {
           markMessagesAsRead(userId, friendId);
           onRefreshUnreadCountRef.current?.();
+          fetchDirectMessages(userId, friendId)
+            .then((freshMsgs) => {
+              if (!activeFriendRef.current) return;
+              const currentId =
+                activeFriendRef.current.requester_id === userId
+                  ? activeFriendRef.current.target_id
+                  : activeFriendRef.current.requester_id;
+              if (currentId === friendId && freshMsgs.length > 0) {
+                setMessages(freshMsgs);
+              }
+            })
+            .catch(() => {
+              /* Keep existing messages on transient network/JWT error */
+            });
         }
       }
     };
@@ -811,18 +825,32 @@ export default function ChatModal({
 
     let isCancelled = false;
 
-    const loadMessages = async () => {
-      setLoadingMessages(true);
-      isInitialLoadRef.current = true;
-      const msgs = await fetchDirectMessages(userId, activeFriendId);
-      if (isCancelled) return;
-      setMessages(msgs);
-      setLoadingMessages(false);
-      
-      // Mark as read when we open the chat (only if visible)
-      if (!isTabInactive()) {
-        await markMessagesAsRead(userId, activeFriendId);
-        onRefreshUnreadCountRef.current?.();
+    const loadMessages = async (attempt = 0) => {
+      if (attempt === 0) {
+        setLoadingMessages(true);
+        isInitialLoadRef.current = true;
+      }
+      try {
+        const msgs = await fetchDirectMessages(userId, activeFriendId);
+        if (isCancelled) return;
+        setMessages(msgs);
+        setLoadingMessages(false);
+
+        // Mark as read when we open the chat (only if visible)
+        if (!isTabInactive()) {
+          await markMessagesAsRead(userId, activeFriendId);
+          onRefreshUnreadCountRef.current?.();
+        }
+      } catch {
+        if (isCancelled) return;
+        if (attempt === 0) {
+          // Retry once after brief delay so Clerk JWT provider can refresh
+          setTimeout(() => {
+            if (!isCancelled) loadMessages(1);
+          }, 600);
+        } else {
+          setLoadingMessages(false);
+        }
       }
     };
     

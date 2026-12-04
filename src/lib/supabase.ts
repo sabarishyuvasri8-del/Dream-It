@@ -1158,7 +1158,7 @@ export async function fetchDirectMessages(
 
     if (error) {
       console.error("Error fetching messages:", error);
-      return [];
+      throw error;
     }
 
     // Filter out messages hidden by the current user and refresh private attachment signed URLs
@@ -1185,7 +1185,7 @@ export async function fetchDirectMessages(
     return visibleMessages;
   } catch (err) {
     console.error("Exception fetching messages:", err);
-    return [];
+    throw err;
   }
 }
 
