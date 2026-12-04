@@ -52,6 +52,7 @@ function CustomAuthForm({ mode }: { mode: "signin" | "signup" }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [selectedAccount, setSelectedAccount] = useState<SavedAccount | null>(null);
   const [showManualInput, setShowManualInput] = useState(false);
@@ -111,6 +112,7 @@ function CustomAuthForm({ mode }: { mode: "signin" | "signup" }) {
           await setSignInActive({ session: result.createdSessionId });
         } else {
           setError("Incomplete sign in. Please check your settings.");
+          setShakeKey((k) => k + 1);
         }
       } else {
         const result = await signUp.create({ username, password });
@@ -118,6 +120,7 @@ function CustomAuthForm({ mode }: { mode: "signin" | "signup" }) {
           await setSignUpActive({ session: result.createdSessionId });
         } else {
           setError("Incomplete sign up. Please check your settings.");
+          setShakeKey((k) => k + 1);
         }
       }
     } catch (err: any) {
@@ -134,6 +137,7 @@ function CustomAuthForm({ mode }: { mode: "signin" | "signup" }) {
         errorMsg = err.message;
       }
       setError(errorMsg);
+      setShakeKey((k) => k + 1);
     } finally {
       setLoading(false);
     }
@@ -346,9 +350,12 @@ function CustomAuthForm({ mode }: { mode: "signin" | "signup" }) {
           )}
 
           <button
+            key={shakeKey}
             type="submit"
             disabled={loading}
-            className="rounded-xl py-3 text-sm font-bold transition hover:scale-[1.02] shadow-md mt-2 disabled:opacity-50 disabled:hover:scale-100"
+            className={`rounded-xl py-3 text-sm font-bold transition hover:scale-[1.02] shadow-md mt-2 disabled:opacity-50 disabled:hover:scale-100 ${
+              shakeKey > 0 ? "auth-btn-shake" : ""
+            }`}
             style={{
               backgroundColor: "var(--m-primary)",
               color: "var(--m-primary-text)",

@@ -2117,3 +2117,22 @@ html.theme-vt-active *::after {
 @keyframes vn-blink { 50% { opacity: 0.25; } }
 
 @keyframes vn-grow { from { scale: 1 0.2; } }
+
+@keyframes auth-btn-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(5px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(3px); }
+  88% { transform: translateX(-1.5px); }
+}
+
+.auth-btn-shake {
+  animation: auth-btn-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-btn-shake {
+    animation: none;
+  }
+}
